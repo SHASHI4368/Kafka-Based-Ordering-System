@@ -20,7 +20,7 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: io.confluent.kafka.serializers.KafkaAvroDeserializer
       auto-offset-reset: earliest
-      enable-auto-commit: false
+      enable-auto-commit: true
       properties:
         schema.registry.url: http://localhost:8081
         specific.avro.reader: true
@@ -33,3 +33,12 @@ kafka:
 
 server:
   port: 8080
+
+# Logging Configuration
+logging:
+  level:
+    com.example.kafka: INFO
+    org.apache.kafka: WARN
+    org.springframework.kafka: WARN
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n"

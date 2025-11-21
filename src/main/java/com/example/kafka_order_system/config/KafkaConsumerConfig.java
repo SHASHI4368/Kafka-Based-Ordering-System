@@ -10,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
-import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.FixedBackOff;
 
@@ -39,7 +38,7 @@ public class KafkaConsumerConfig {
         config.put("schema.registry.url", schemaRegistryUrl);
         config.put("specific.avro.reader", true);
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-        config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, true); // Changed to true
 
         return new DefaultKafkaConsumerFactory<>(config);
     }
@@ -49,12 +48,14 @@ public class KafkaConsumerConfig {
         ConcurrentKafkaListenerContainerFactory<String, Order> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory());
-        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL);
 
         // Retry logic: 3 retries with 2 second intervals
-        factory.setCommonErrorHandler(
-                new DefaultErrorHandler(new FixedBackOff(2000L, 3))
+        // After 3 retries, if still failing, the message will be skipped
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(
+                new FixedBackOff(2000L, 3)
         );
+
+        factory.setCommonErrorHandler(errorHandler);
 
         return factory;
     }

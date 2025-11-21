@@ -6,7 +6,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Payload;
@@ -36,8 +35,7 @@ public class OrderConsumerService {
     public void consumeOrder(
             @Payload Order order,
             @Header(KafkaHeaders.RECEIVED_KEY) String key,
-            @Header(KafkaHeaders.OFFSET) long offset,
-            Acknowledgment acknowledgment) {
+            @Header(KafkaHeaders.OFFSET) long offset) {
 
         try {
             log.info("Received order: {} from offset: {}", order, offset);
@@ -45,38 +43,42 @@ public class OrderConsumerService {
             // Simulate temporary failure for demo (every 5th message fails temporarily)
             int count = messageCount.incrementAndGet();
             if (count % 5 == 0 && count % 10 != 0) {
+                log.warn("Simulating temporary failure for order: {}", order.getOrderId());
                 throw new RuntimeException("Simulated temporary failure");
             }
 
             // Simulate permanent failure (every 10th message)
             if (count % 10 == 0) {
+                log.error("Simulating permanent failure for order: {}", order.getOrderId());
                 throw new PermanentProcessingException("Simulated permanent failure for order: " + order.getOrderId());
             }
 
             // Process the order - update running average
             aggregationService.addPrice(order.getPrice());
 
-            log.info("Order processed successfully. Running average: {}",
-                    aggregationService.getRunningAverage());
-
-            // Manual commit after successful processing
-            acknowledgment.acknowledge();
+            log.info("✓ Order processed successfully. Running average: {}",
+                    String.format("%.2f", aggregationService.getRunningAverage()));
 
         } catch (PermanentProcessingException e) {
             log.error("Permanent failure processing order: {}. Sending to DLQ", order.getOrderId());
             sendToDLQ(order, e.getMessage());
-            acknowledgment.acknowledge(); // Acknowledge to skip this message
+            // Don't rethrow - we handled it by sending to DLQ
 
         } catch (Exception e) {
             log.error("Temporary failure processing order: {}. Will retry", order.getOrderId(), e);
-            // Don't acknowledge - message will be retried
+            // Rethrow to trigger retry mechanism
             throw e;
         }
     }
 
     private void sendToDLQ(Order order, String errorMessage) {
-        log.info("Sending to DLQ: {}, Error: {}", order, errorMessage);
-        kafkaTemplate.send(dlqTopic, order.getOrderId().toString(), order);
+        try {
+            log.info("📤 Sending to DLQ: Order ID={}, Product={}, Price={}, Error: {}",
+                    order.getOrderId(), order.getProduct(), order.getPrice(), errorMessage);
+            kafkaTemplate.send(dlqTopic, order.getOrderId().toString(), order);
+        } catch (Exception e) {
+            log.error("Failed to send message to DLQ", e);
+        }
     }
 
     // Custom exception for permanent failures
